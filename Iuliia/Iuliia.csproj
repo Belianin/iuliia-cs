@@ -3,7 +3,7 @@
     <LangVersion>latest</LangVersion>
     <TargetFramework>netstandard2.0</TargetFramework>
     <PackageId>Iuliia</PackageId>
-    <Version>2.2.0</Version>
+    <Version>2.3.0</Version>
     <Authors>Andrey Belianin</Authors>
     <Description>Library for transliteration from russian cyrilic to latin</Description>
     <Configurations>Release</Configurations>
