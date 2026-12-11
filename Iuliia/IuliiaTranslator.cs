@@ -1,58 +1,112 @@
-﻿using System.Collections.Generic;
-using System.Linq;
-using Iuliia.Utils;
+using System;
 
 namespace Iuliia
 {
     public static class IuliiaTranslator
     {
-        private const int ENDING_LENGTH = 2;
+        private const int EndingLength = 2;
 
         /// <summary>
-        /// Транслитирирует кириллическую строку в латинскую
+        /// Транслитерирует кириллическую строку в латиницу.
         /// </summary>
-        /// <param name="source">Строка для транслитерации</param>
-        /// <param name="scheme">Схема транслитерации</param>
-        /// <returns></returns>
+        /// <param name="source">Строка для транслитерации.</param>
+        /// <param name="scheme">Схема транслитерации.</param>
+        /// <returns>Транслитерированная строка.</returns>
         public static string Translate(string source, Scheme scheme)
         {
-            return string.Join(" ", source.Split().Select(w => TranslateWord(w, scheme)));
-        }
+            if (source == null)
+                throw new ArgumentNullException(nameof(source));
+            if (scheme == null)
+                throw new ArgumentNullException(nameof(scheme));
+            if (source.Length == 0)
+                return string.Empty;
 
-        private static string TranslateWord(string word, Scheme scheme)
-        {
-            var wordInfo = SplitWord(word);
-            if (scheme.TryTranslateEnding(wordInfo.Ending, out var translatedEnding))
-                return $"{TranslateLetters(wordInfo.Stem, scheme)}{translatedEnding}";
+            var sourceSpan = source.AsSpan();
+            var result = new ValueStringBuilder(source.Length);
 
-            return TranslateLetters(word, scheme);
-        }
-
-        private static string TranslateLetters(string letters, Scheme scheme)
-        {
-            return string.Join(string.Empty, ReadLetters(letters).Select(scheme.TranslateLetter));
-        }
-
-        private static WordInfo SplitWord(string word)
-        {
-            if (word.Length <= ENDING_LENGTH)
-                return new WordInfo(word, string.Empty);
-
-            // do not use range [..] syntax for compatibility with netstandard2.0
-            return new WordInfo(
-                word.Substring(0, word.Length - ENDING_LENGTH),
-                word.Substring(word.Length - ENDING_LENGTH));
-        }
-
-        private static IEnumerable<LetterInfo> ReadLetters(string stem)
-        {
-            for (int i = 0; i < stem.Length; i++)
+            try
             {
-                var previous = i > 0 ? stem[i - 1] : (char?) null;
-                var next = i + 1 < stem.Length ? stem[i + 1] : (char?) null;
-                
-                yield return new LetterInfo(previous, stem[i], next);
+                var wordStart = 0;
+                for (var i = 0; i < sourceSpan.Length; i++)
+                {
+                    var current = sourceSpan[i];
+                    if (char.IsLetter(current))
+                        continue;
+
+                    if (wordStart < i)
+                        TranslateWord(sourceSpan, wordStart, i - 1, scheme, ref result);
+
+                    result.Append(current);
+                    wordStart = i + 1;
+                }
+
+                if (wordStart < sourceSpan.Length)
+                    TranslateWord(sourceSpan, wordStart, sourceSpan.Length - 1, scheme, ref result);
+
+                return result.ToString();
             }
+            finally
+            {
+                result.Dispose();
+            }
+        }
+
+        private static void TranslateWord(
+            ReadOnlySpan<char> source,
+            int start,
+            int end,
+            Scheme scheme,
+            ref ValueStringBuilder result)
+        {
+            var length = end - start + 1;
+            if (length > EndingLength &&
+                scheme.EndingMapping.TryGetValue(source.Slice(end - EndingLength + 1, EndingLength), out var ending))
+            {
+                TranslateLetters(source, start, end - EndingLength, scheme, ref result);
+                result.Append(ending);
+                return;
+            }
+
+            TranslateLetters(source, start, end, scheme, ref result);
+        }
+
+        private static void TranslateLetters(
+            ReadOnlySpan<char> source,
+            int start,
+            int end,
+            Scheme scheme,
+            ref ValueStringBuilder result)
+        {
+            if (start == end)
+            {
+                TranslateLetter(source.Slice(start, 1), source[start], source.Slice(start, 1), scheme, ref result);
+                return;
+            }
+
+            TranslateLetter(source.Slice(start, 1), source[start], source.Slice(start, 2), scheme, ref result);
+
+            for (var i = start + 1; i < end; i++)
+                TranslateLetter(source.Slice(i - 1, 2), source[i], source.Slice(i, 2), scheme, ref result);
+
+            TranslateLetter(source.Slice(end - 1, 2), source[end], source.Slice(end, 1), scheme, ref result);
+        }
+
+        private static void TranslateLetter(
+            ReadOnlySpan<char> previous,
+            char current,
+            ReadOnlySpan<char> next,
+            Scheme scheme,
+            ref ValueStringBuilder result)
+        {
+            if (scheme.PreviousMapping.TryGetValue(previous, out var translated) ||
+                scheme.NextMapping.TryGetValue(next, out translated) ||
+                scheme.LetterMapping.TryGetValue(current, out translated))
+            {
+                result.Append(translated);
+                return;
+            }
+
+            result.Append(current);
         }
     }
 }

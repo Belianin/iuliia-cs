@@ -62,7 +62,7 @@ namespace Iuliia.SourceGenerator
                 }
 
                 codeBuilder.AppendLine("}");
-                
+
                 spc.AddSource("Schemas.g.cs", SourceText.From(codeBuilder.ToString(), Encoding.UTF8));
             });
         }

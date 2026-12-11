@@ -1,20 +1,20 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
-using Iuliia.Utils;
 
 namespace Iuliia
 {
     public class Scheme
     {
-        private readonly Dictionary<char, string> letterMapping;
-        private readonly Dictionary<string, string> previousMapping;
-        private readonly Dictionary<string, string> nextMapping;
-        private readonly Dictionary<string, string> endingMapping;
+        internal readonly Dictionary<char, string> LetterMapping;
+        internal readonly SpanDictionary<string> PreviousMapping;
+        internal readonly SpanDictionary<string> NextMapping;
+        internal readonly SpanDictionary<string> EndingMapping;
 
         public IReadOnlyCollection<Sample> Samples { get; }
         public string Name { get; }
-        
+
         public Scheme(
             string name,
             IDictionary<char, string> letterMapping,
@@ -24,65 +24,64 @@ namespace Iuliia
             IEnumerable<Sample> samples)
         {
             Name = name;
-            this.letterMapping = GetMapping(letterMapping);
-            this.previousMapping = GetPreviousMapping(previousMapping);
-            this.nextMapping = GetNextMapping(nextMapping);
-            this.endingMapping = GetEndingMapping(endingMapping);
             Samples = samples?.ToArray() ?? Array.Empty<Sample>();
+
+            LetterMapping = ExpandLetterMapping(letterMapping);
+            PreviousMapping = new SpanDictionary<string>(ExpandPreviousMapping(previousMapping));
+            NextMapping = new SpanDictionary<string>(ExpandNextMapping(nextMapping));
+            EndingMapping = new SpanDictionary<string>(ExpandEndingMapping(endingMapping));
         }
 
-        private static Dictionary<char, string> GetMapping(IDictionary<char, string> mapping)
+        private static Dictionary<char, string> ExpandLetterMapping(IDictionary<char, string> mapping)
         {
+            var result = mapping == null
+                ? new Dictionary<char, string>()
+                : new Dictionary<char, string>(mapping);
+
             if (mapping == null)
-                return new Dictionary<char, string>();
+                return result;
 
-            var result = new Dictionary<char, string>(mapping);
-
-            // do not use deconstruct (key, value) syntax for compatibility with netstandard2.0
             foreach (var pair in mapping)
-                result[char.ToUpper(pair.Key)] = pair.Value.Capitalize();
+                result[char.ToUpper(pair.Key)] = Capitalize(pair.Value);
 
             return result;
         }
 
-        private static Dictionary<string, string> GetPreviousMapping(IDictionary<string, string> mapping)
+        private static Dictionary<string, string> ExpandPreviousMapping(IDictionary<string, string> mapping)
         {
+            var result = Copy(mapping);
             if (mapping == null)
-                return new Dictionary<string, string>();
-
-            var result = new Dictionary<string, string>(mapping);
+                return result;
 
             foreach (var pair in mapping)
             {
-                result[pair.Key.Capitalize()] = pair.Value;
-                result[pair.Key.ToUpper()] = pair.Value.Capitalize();
+                result[Capitalize(pair.Key)] = pair.Value;
+                result[pair.Key.ToUpper()] = Capitalize(pair.Value);
             }
 
             return result;
         }
 
-        private static Dictionary<string, string> GetNextMapping(IDictionary<string, string> mapping)
+        private static Dictionary<string, string> ExpandNextMapping(IDictionary<string, string> mapping)
         {
+            var result = Copy(mapping);
             if (mapping == null)
-                return new Dictionary<string, string>();
-
-            var result = new Dictionary<string, string>(mapping);
+                return result;
 
             foreach (var pair in mapping)
             {
-                result[pair.Key.Capitalize()] = pair.Value.Capitalize();
-                result[pair.Key.ToUpper()] = pair.Value.Capitalize();
+                result[Capitalize(pair.Key)] = Capitalize(pair.Value);
+                result[pair.Key.ToUpper()] = Capitalize(pair.Value);
             }
 
             return result;
         }
 
-        private static Dictionary<string, string> GetEndingMapping(IDictionary<string, string> mapping)
+        private static Dictionary<string, string> ExpandEndingMapping(IDictionary<string, string> mapping)
         {
+            var result = Copy(mapping);
             if (mapping == null)
-                return new Dictionary<string, string>();
-
-            var result = new Dictionary<string, string>(mapping);
+                return result;
 
             foreach (var pair in mapping)
                 result[pair.Key.ToUpper()] = pair.Value.ToUpper();
@@ -90,25 +89,16 @@ namespace Iuliia
             return result;
         }
 
-        private string TranslateLetter(char? previous, char current, char? next)
+        private static Dictionary<string, string> Copy(IDictionary<string, string> mapping)
         {
-            var previousKey = previous == null ? current.ToString() : $"{previous}{current}";
-            if (previousMapping.TryGetValue(previousKey, out var letter))
-                return letter;
-            
-            var nextKey = next == null ? current.ToString() : $"{current}{next}";
-            if (nextMapping.TryGetValue(nextKey, out letter))
-                return letter;
-            
-            return letterMapping.TryGetValue(current, out letter) ? letter : current.ToString();
+            return mapping == null
+                ? new Dictionary<string, string>()
+                : new Dictionary<string, string>(mapping);
         }
-        
-        internal string TranslateLetter(LetterInfo letterInfo) => 
-            TranslateLetter(letterInfo.Previous, letterInfo.Current, letterInfo.Next);
 
-        internal bool TryTranslateEnding(string ending, out string translated)
+        private static string Capitalize(string value)
         {
-            return endingMapping.TryGetValue(ending, out translated);
+            return CultureInfo.CurrentCulture.TextInfo.ToTitleCase(value);
         }
     }
 }
