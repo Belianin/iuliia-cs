@@ -1,126 +1,112 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Linq;
+using System;
 
 namespace Iuliia
 {
     public static class IuliiaTranslator
     {
-        private const int ENDING_LENGTH = 2;
+        private const int EndingLength = 2;
 
         /// <summary>
-        /// Транслитирирует кириллическую строку в латинскую
+        /// Транслитерирует кириллическую строку в латиницу.
         /// </summary>
-        /// <param name="source">Строка для транслитерации</param>
-        /// <param name="scheme">Схема транслитерации</param>
-        /// <returns></returns>
+        /// <param name="source">Строка для транслитерации.</param>
+        /// <param name="scheme">Схема транслитерации.</param>
+        /// <returns>Транслитерированная строка.</returns>
         public static string Translate(string source, Scheme scheme)
         {
+            if (source == null)
+                throw new ArgumentNullException(nameof(source));
+            if (scheme == null)
+                throw new ArgumentNullException(nameof(scheme));
+            if (source.Length == 0)
+                return string.Empty;
+
             var sourceSpan = source.AsSpan();
-            var stringBuilder = new ValueStringBuilder(source.Length); // частоты букв
+            var result = new ValueStringBuilder(source.Length);
 
-            var wordStart = 0;
-            for (var i = 0; i < sourceSpan.Length; i++)
+            try
             {
-                var c = sourceSpan[i];
-                if (!char.IsLetter(c))
+                var wordStart = 0;
+                for (var i = 0; i < sourceSpan.Length; i++)
                 {
-                    if (wordStart - i != 0)
-                        TranslateWord(wordStart, i - 1, sourceSpan, scheme, ref stringBuilder);
+                    var current = sourceSpan[i];
+                    if (char.IsLetter(current))
+                        continue;
 
-                    stringBuilder.Append(c);
+                    if (wordStart < i)
+                        TranslateWord(sourceSpan, wordStart, i - 1, scheme, ref result);
+
+                    result.Append(current);
                     wordStart = i + 1;
                 }
+
+                if (wordStart < sourceSpan.Length)
+                    TranslateWord(sourceSpan, wordStart, sourceSpan.Length - 1, scheme, ref result);
+
+                return result.ToString();
             }
-
-            if (wordStart - sourceSpan.Length != 0)
-                TranslateWord(wordStart, sourceSpan.Length - 1, sourceSpan, scheme, ref stringBuilder);
-
-            return stringBuilder.ToString();
-        }
-
-        private static void TranslateWord(int start, int end, ReadOnlySpan<char> word, Scheme scheme,
-            ref ValueStringBuilder stringBuilder)
-        {
-            if (end - start <= ENDING_LENGTH)
-                TranslateLetters(start, end, word, scheme, ref stringBuilder);
-            else
+            finally
             {
-                if (TryTranslateEnding(scheme, word.Slice(end - 1, 2), out var ending))
-                {
-                    TranslateLetters(start, end - 2, word, scheme, ref stringBuilder);
-                    stringBuilder.Append(ending);
-                }
-                else
-                    TranslateLetters(start, end, word, scheme, ref stringBuilder);
+                result.Dispose();
             }
         }
 
-        private static void TranslateLetters(int start, int end, ReadOnlySpan<char> word, Scheme scheme,
-            ref ValueStringBuilder stringBuilder)
+        private static void TranslateWord(
+            ReadOnlySpan<char> source,
+            int start,
+            int end,
+            Scheme scheme,
+            ref ValueStringBuilder result)
         {
-            if (start - end == 0)
+            var length = end - start + 1;
+            if (length > EndingLength &&
+                scheme.EndingMapping.TryGetValue(source.Slice(end - EndingLength + 1, EndingLength), out var ending))
             {
-                stringBuilder.Append(TranslateLetter(scheme, word.Slice(start, 1), word[start],
-                    word.Slice(start, 1)));
+                TranslateLetters(source, start, end - EndingLength, scheme, ref result);
+                result.Append(ending);
                 return;
             }
 
-            stringBuilder.Append(
-                TranslateLetter(
-                    scheme,
-                    word.Slice(start, 1),
-                    word[start],
-                    word.Slice(start, 2)));
-            
-            for (var i = start + 1; i <= end - 1; i++)
-            {
-                stringBuilder.Append(
-                    TranslateLetter(
-                        scheme, 
-                        word.Slice(i - 1, 2),
-                        word[i],
-                        word.Slice(i, 2)));
-            }
-
-            stringBuilder.Append(
-                TranslateLetter(
-                    scheme,
-                    word.Slice(end - 1, 2),
-                    word[end], 
-                    word.Slice(end, 1)));
-        }
-        
-        private static string TranslateLetter(Scheme scheme, ReadOnlySpan<char> prev, char current, ReadOnlySpan<char> next)
-        {
-            foreach (var kvp in scheme.PreviousMapping)
-            {
-                if (prev.SequenceEqual(kvp.Item1.Span))
-                    return kvp.Item2;
-            }
-            foreach (var kvp in scheme.NextMapping)
-            {
-                if (next.SequenceEqual(kvp.Item1.Span))
-                    return kvp.Item2;
-            }
-
-            return scheme.LetterMapping.TryGetValue(current, out var letter) ? letter : current.ToString();
+            TranslateLetters(source, start, end, scheme, ref result);
         }
 
-        
-        private static bool TryTranslateEnding(Scheme scheme, ReadOnlySpan<char> ending, out string translated)
+        private static void TranslateLetters(
+            ReadOnlySpan<char> source,
+            int start,
+            int end,
+            Scheme scheme,
+            ref ValueStringBuilder result)
         {
-            foreach (var kvp in scheme.EndingMapping)
+            if (start == end)
             {
-                if (kvp.Item1.Span.SequenceEqual(ending)) // todo
-                {
-                    translated = kvp.Item2;
-                    return true;
-                }
+                TranslateLetter(source.Slice(start, 1), source[start], source.Slice(start, 1), scheme, ref result);
+                return;
             }
 
-            translated = null;
-            return false;
+            TranslateLetter(source.Slice(start, 1), source[start], source.Slice(start, 2), scheme, ref result);
+
+            for (var i = start + 1; i < end; i++)
+                TranslateLetter(source.Slice(i - 1, 2), source[i], source.Slice(i, 2), scheme, ref result);
+
+            TranslateLetter(source.Slice(end - 1, 2), source[end], source.Slice(end, 1), scheme, ref result);
+        }
+
+        private static void TranslateLetter(
+            ReadOnlySpan<char> previous,
+            char current,
+            ReadOnlySpan<char> next,
+            Scheme scheme,
+            ref ValueStringBuilder result)
+        {
+            if (scheme.PreviousMapping.TryGetValue(previous, out var translated) ||
+                scheme.NextMapping.TryGetValue(next, out translated) ||
+                scheme.LetterMapping.TryGetValue(current, out translated))
+            {
+                result.Append(translated);
+                return;
+            }
+
+            result.Append(current);
         }
     }
 }
